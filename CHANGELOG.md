@@ -1,3 +1,7 @@
+### 0.9.15
+
+- fabric: support 26.4.x
+
 ### 0.9.14
 
 - try all resolved addresses for proxy connections instead of only ipv4. thanks trassert!
