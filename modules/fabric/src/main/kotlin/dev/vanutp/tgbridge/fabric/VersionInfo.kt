@@ -20,4 +20,5 @@ object VersionInfo {
     }
     val baseVersion = version.split("-")[0].split(".").map { it.toInt() }
     val IS_263_PLUS = baseVersion[0] > 26 || baseVersion[0] == 26 && baseVersion[1] >= 3
+    val IS_264_PLUS = baseVersion[0] > 26 || baseVersion[0] == 26 && baseVersion[1] >= 4
 }

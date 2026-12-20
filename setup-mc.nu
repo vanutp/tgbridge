@@ -1,6 +1,6 @@
 cd ($env | get TGBRIDGE_ROOT | default $env.FILE_PWD)
 
-let version = open gradle.properties | parse "{key}={value}" | where key == "projectVersion" | get 0 | get value
+let version = open gradle.properties | lines | parse "{key}={value}" | where key == "projectVersion" | get 0 | get value
 
 let paper_release = $"build/release/tgbridge-($version)-paper.jar"
 for path in (ls test-servers/paper | where type == "dir" | get name) {

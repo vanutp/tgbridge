@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("net.fabricmc.fabric-loom") version "1.14-SNAPSHOT"
+    id("net.fabricmc.fabric-loom") version "1.20-SNAPSHOT"
 }
 
 val minecraftVersion: String by project
@@ -77,7 +77,7 @@ tasks {
 modrinth {
     uploadFile.set(tasks.shadowJar)
     gameVersions.addAll(
-        "26.1", "26.1.1", "26.1.2", "26.2", "26.3",
+        "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1",
     )
     loaders.add("fabric")
     dependencies {

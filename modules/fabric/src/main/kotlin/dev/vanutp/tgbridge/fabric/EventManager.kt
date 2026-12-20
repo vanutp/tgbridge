@@ -1,5 +1,6 @@
 package dev.vanutp.tgbridge.fabric
 
+import com.mojang.brigadier.arguments.ArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.ArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
@@ -7,11 +8,14 @@ import dev.vanutp.tgbridge.common.TelegramBridge
 import dev.vanutp.tgbridge.common.models.*
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents
+import net.minecraft.commands.CommandPermissionLevels
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.arguments.StringArgument
 import net.minecraft.network.chat.PlayerChatMessage
 import net.minecraft.server.permissions.Permission
 import net.minecraft.server.permissions.PermissionLevel
+import java.util.function.Predicate
 
 
 object EventManager {
@@ -121,11 +125,23 @@ object EventManager {
     }
 
     private fun registerCommandHandlers() {
+        val permissionPredicate: Predicate<CommandSourceStack> = if (VersionInfo.IS_264_PLUS)
+            Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS)
+        else
+            Predicate { it: CommandSourceStack -> it.hasOwnerPermission() }
+        val stringArgumentType: ArgumentType<String> = if (VersionInfo.IS_264_PLUS)
+            StringArgument.string()
+        else
+            StringArgumentType.string()
+        val greedyStringArgumentType: ArgumentType<String> = if (VersionInfo.IS_264_PLUS)
+            StringArgument.greedyString()
+        else
+            StringArgumentType.greedyString()
         // TODO: get rid of code duplication between versions and loaders
         val appendSendArgs = { builder: ArgumentBuilder<CommandSourceStack, *> ->
             builder.then(
-                Commands.argument("chatName", StringArgumentType.string()).then(
-                    Commands.argument("message", StringArgumentType.greedyString())
+                Commands.argument("chatName", stringArgumentType).then(
+                    Commands.argument("message", greedyStringArgumentType)
                         .executes(::onSendCommand)
                 )
             )
@@ -135,7 +151,7 @@ object EventManager {
                 Commands.literal("tgbridge")
                     .then(
                         Commands.literal("reload")
-                            .requires { it.hasOwnerPermission() }
+                            .requires(permissionPredicate)
                             .executes(::onReloadCommand)
                     )
                     .then(
@@ -144,7 +160,7 @@ object EventManager {
                     )
                     .then(
                         Commands.literal("send")
-                            .requires { it.hasOwnerPermission() }
+                            .requires(permissionPredicate)
                             .then(appendSendArgs(Commands.literal("plain")))
                             .then(appendSendArgs(Commands.literal("mm")))
                             .then(appendSendArgs(Commands.literal("html")))
