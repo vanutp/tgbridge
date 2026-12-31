@@ -33,7 +33,7 @@ class ForgePlatform : IPlatform {
     }
 
     override fun broadcastMessage(recipients: List<ITgbridgePlayer>, text: Component) {
-        val server = ServerLifecycleHooks.getCurrentServer()
+        val server = ServerLifecycleHooks.getCurrentServer() ?: return
         val message = text.toMinecraft()
         val packet = GameMessageS2CPacket(
             message,
@@ -47,8 +47,9 @@ class ForgePlatform : IPlatform {
     }
 
     override fun getOnlinePlayers(): List<ITgbridgePlayer> {
-        return ServerLifecycleHooks.getCurrentServer().playerManager.playerList
-            .map { it.toTgbridge() }
+        return ServerLifecycleHooks.getCurrentServer()?.playerManager?.playerList
+            ?.map { it.toTgbridge() }
+            ?: emptyList()
     }
 
     override fun getLanguageKey(key: String) = with(Language.getInstance()) {

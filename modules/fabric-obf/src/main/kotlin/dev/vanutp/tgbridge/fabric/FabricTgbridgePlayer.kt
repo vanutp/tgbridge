@@ -8,7 +8,11 @@ fun Player.toTgbridge() = FabricTgbridgePlayer(this)
 
 fun ITgbridgePlayer.toNative(): ServerPlayer? =
     this.nativePlayer?.let { it as ServerPlayer }
-        ?: FabricTelegramBridge.server.playerList?.getPlayer(uuid)
+        ?: if (FabricTelegramBridge.isServerInitialized) {
+            FabricTelegramBridge.server.playerList?.getPlayer(uuid)
+        } else {
+            null
+        }
 
 class FabricTgbridgePlayer(player: Player) : ITgbridgePlayer {
     override val nativePlayer = player as? ServerPlayer

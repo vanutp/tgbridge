@@ -32,10 +32,19 @@ abstract class TelegramBridge {
     lateinit var bot: TelegramBot private set
     private var spark: SparkHelper? = null
 
+    private val lifecycleLock = Any()
+    @Volatile
     private var initialized = false
+    @Volatile
     private var canRetryFailedInit = false
+    @Volatile
     private var shouldStartAfterInit = false
+    @Volatile
     private var started = false
+    @Volatile
+    private var shuttingDown = false
+    @Volatile
+    private var initJob: Job? = null
 
     val chatManager: ChatManager = ChatManager(coroutineScope)
 
@@ -60,6 +69,9 @@ abstract class TelegramBridge {
     }
 
     fun init(sync: Boolean = false) {
+        if (shuttingDown) {
+            return
+        }
         logger.info("tgbridge starting on ${platform.name}")
         canRetryFailedInit = false
         ConfigManager.init(platform.configDir)
@@ -88,9 +100,16 @@ abstract class TelegramBridge {
             bot.init()
             logger.info("Logged in as @${bot.me.username}")
             registerTelegramHandlers()
-            bot.startPolling()
-            initialized = true
-            if (shouldStartAfterInit) {
+            val shouldRunServerStarted = synchronized(lifecycleLock) {
+                if (shuttingDown) {
+                    false
+                } else {
+                    bot.startPolling()
+                    initialized = true
+                    shouldStartAfterInit.also { shouldStartAfterInit = false }
+                }
+            }
+            if (shouldRunServerStarted) {
                 onServerStarted()
             }
         }
@@ -99,8 +118,13 @@ abstract class TelegramBridge {
                 initLambda()
             }
         } else {
-            coroutineScope.launch {
-                initLambda()
+            synchronized(lifecycleLock) {
+                if (shuttingDown) {
+                    return
+                }
+                initJob = coroutineScope.launch {
+                    initLambda()
+                }
             }
         }
     }
@@ -119,16 +143,26 @@ abstract class TelegramBridge {
 
     fun onServerStarted() {
         // TODO: this will fail if there is no internet on server start
-        if (!initialized) {
-            if (canRetryFailedInit) {
-                logger.error("Error initializing the mod, check the server console for errors")
+        val shouldProceed = synchronized(lifecycleLock) {
+            if (shuttingDown || started) {
+                return
             }
-            shouldStartAfterInit = true
+            if (!initialized) {
+                if (canRetryFailedInit) {
+                    logger.error("Error initializing the mod, check the server console for errors")
+                }
+                shouldStartAfterInit = true
+                false
+            } else {
+                shouldStartAfterInit = false
+                true
+            }
+        }
+        if (!shouldProceed) {
             return
         }
-        shouldStartAfterInit = false
         availableModules
-            .filter { it.shouldEnable() }
+            .filter { it.shouldEnable() && !_enabledModules.contains(it) }
             .also { toEnable ->
                 toEnable.forEach { it.enable() }
                 _enabledModules.addAll(toEnable)
@@ -152,18 +186,48 @@ abstract class TelegramBridge {
     }
 
     fun shutdown() {
-        runBlocking {
-            MuteService.shutdown()
-            if (config.events.enableStopMessages && initialized) {
-                val disableNotification = config.messages.silentEvents.contains(TgMessageType.SERVER_SHUTDOWN)
-                chatManager.sendMessage(
-                    config.getDefaultChat(),
-                    MessageContentHTMLText(lang.telegram.serverStopped, disableNotification = disableNotification),
-                )
+        val (pendingInitJob, wasInitialized) = synchronized(lifecycleLock) {
+            if (shuttingDown) {
+                return
             }
-            bot.shutdown()
+            shuttingDown = true
+            val wasInit = initialized
+            initialized = false
+            initJob to wasInit
         }
-        coroutineScope.cancel()
+        try {
+            runBlocking {
+                try {
+                    pendingInitJob?.cancelAndJoin()
+                    MuteService.shutdown()
+                    if (
+                        wasInitialized
+                        && ConfigManager.isConfigInitialized
+                        && ConfigManager.isLangInitialized
+                        && ::bot.isInitialized
+                        && config.events.enableStopMessages
+                    ) {
+                        val disableNotification = config.messages.silentEvents.contains(TgMessageType.SERVER_SHUTDOWN)
+                        try {
+                            chatManager.sendMessage(
+                                config.getDefaultChat(),
+                                MessageContentHTMLText(lang.telegram.serverStopped, disableNotification = disableNotification),
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logger.error("Failed to send server stop message", e)
+                        }
+                    }
+                } finally {
+                    if (::bot.isInitialized) {
+                        bot.shutdown()
+                    }
+                }
+            }
+        } finally {
+            coroutineScope.cancel()
+        }
     }
 
     private fun registerTelegramHandlers() {
@@ -183,6 +247,7 @@ abstract class TelegramBridge {
     }
 
     private suspend fun onTelegramTpsCommand(msg: TgMessage) {
+        if (!initialized) return
         val spark = spark ?: return
         val chat = getMessageChat(msg) ?: return
         val durations = spark.getPlaceholders()
@@ -197,6 +262,7 @@ abstract class TelegramBridge {
     }
 
     private suspend fun onTelegramListCommand(msg: TgMessage) {
+        if (!initialized) return
         val chat = getMessageChat(msg) ?: return
         val onlinePlayers = platform.getOnlinePlayers().filterNot { it.isVanished() }
         val text = if (onlinePlayers.isNotEmpty()) {
@@ -215,6 +281,7 @@ abstract class TelegramBridge {
     }
 
     private suspend fun onTelegramMessage(msg: TgMessage) {
+        if (!initialized) return
         val chat = getMessageChat(msg) ?: return
         chatManager.clearLastMessage(chat)
 
@@ -248,22 +315,26 @@ abstract class TelegramBridge {
     }
 
     private fun tryReinit(ctx: TBCommandContext): Boolean {
-        init(sync = true)
+        try {
+            init(sync = true)
+        } catch (e: Exception) {
+            logger.error("Error initializing the mod", e)
+            ctx.reply("Error initializing the mod: " + (e.message ?: e.javaClass.name))
+            return false
+        }
         if (initialized) {
             ctx.reply("tgbridge initialized")
         } else {
-            ctx.reply(config.getError() ?: "Error initializing the mod, check the server console for errors")
+            val error = if (ConfigManager.isConfigInitialized) config.getError() else null
+            ctx.reply(error ?: "Error initializing the mod, check the server console for errors")
         }
         return initialized
     }
 
     fun onReloadCommand(ctx: TBCommandContext): Boolean {
         if (!initialized) {
-            try {
-                if (canRetryFailedInit) {
-                    return tryReinit(ctx)
-                }
-            } catch (_: UninitializedPropertyAccessException) {
+            if (canRetryFailedInit) {
+                return tryReinit(ctx)
             }
             ctx.reply("Mod was not properly initialized, check the server console for errors")
             return false
@@ -306,6 +377,10 @@ abstract class TelegramBridge {
     }
 
     fun onToggleMuteCommand(ctx: TBCommandContext): Boolean {
+        if (!initialized) {
+            ctx.reply("Mod was not properly initialized, check the server console for errors")
+            return false
+        }
         val player = ctx.source?.uuid ?: return false
         if (MuteService.isMuted(player)) {
             if (MuteService.unmute(player)) {
@@ -320,6 +395,10 @@ abstract class TelegramBridge {
     }
 
     fun onSendCommand(ctx: TBCommandContext, format: String, chatName: String, message: String): Boolean {
+        if (!initialized) {
+            ctx.reply("Mod was not properly initialized, check the server console for errors")
+            return false
+        }
         val chat = config.getChat(chatName)
         if (chat == null) {
             ctx.reply("Chat '$chatName' not found")

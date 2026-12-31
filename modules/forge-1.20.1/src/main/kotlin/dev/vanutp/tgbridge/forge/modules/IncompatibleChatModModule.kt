@@ -1,5 +1,6 @@
 package dev.vanutp.tgbridge.forge.modules
 
+import dev.vanutp.tgbridge.common.ConfigManager
 import dev.vanutp.tgbridge.common.ConfigManager.config
 import dev.vanutp.tgbridge.common.TgbridgeEvents
 import dev.vanutp.tgbridge.common.modules.AbstractModule
@@ -19,7 +20,7 @@ class IncompatibleChatModModule(override val bridge: ForgeTelegramBridge) : Abst
     override val canBeDisabled = true
 
     override fun shouldEnable(): Boolean {
-        return config.integrations.incompatiblePluginChatPrefix != null
+        return ConfigManager.isConfigInitialized && config.integrations.incompatiblePluginChatPrefix != null
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -46,7 +47,7 @@ class IncompatibleChatModModule(override val bridge: ForgeTelegramBridge) : Abst
     }
 
     fun getChatRecipients(chat: ChatConfig) =
-        ServerLifecycleHooks.getCurrentServer().playerList.players
-            .takeIf { chat.isDefault }
+        ServerLifecycleHooks.getCurrentServer()?.playerList?.players
+            ?.takeIf { chat.isDefault }
             ?.map { it.toTgbridge() }
 }

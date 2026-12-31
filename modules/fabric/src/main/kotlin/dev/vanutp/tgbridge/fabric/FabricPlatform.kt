@@ -33,6 +33,7 @@ class FabricPlatform : IPlatform {
     }
 
     override fun broadcastMessage(recipients: List<ITgbridgePlayer>, text: Component) {
+        if (!FabricTelegramBridge.isServerInitialized) return
         val message = text.toMinecraft()
         server.sendSystemMessage(message)
         recipients.forEach { player ->
@@ -41,6 +42,7 @@ class FabricPlatform : IPlatform {
     }
 
     override fun getOnlinePlayers(): List<ITgbridgePlayer> {
+        if (!FabricTelegramBridge.isServerInitialized) return emptyList()
         return server.playerList.players.map { it.toTgbridge() }
     }
 

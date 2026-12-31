@@ -478,6 +478,7 @@ class TelegramBot(botApiUrl: String, botToken: String, private val logger: ILogg
         )
         .build()
         .create(TgApi::class.java)
+    @Volatile
     private var pollTask: Job? = null
     private val commandHandlers: MutableList<suspend (TgMessage) -> Boolean> = mutableListOf()
     private val messageHandlers: MutableList<suspend (TgMessage) -> Unit> = mutableListOf()
@@ -579,6 +580,7 @@ class TelegramBot(botApiUrl: String, botToken: String, private val logger: ILogg
 
     suspend fun shutdown() {
         pollTask?.cancelAndJoin()
+        pollTask = null
         okhttpClient.dispatcher.executorService.shutdown()
         okhttpClient.connectionPool.evictAll()
     }

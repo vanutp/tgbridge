@@ -11,7 +11,9 @@ import java.util.concurrent.Executors
 object MuteService {
     private val gson = Gson()
     private val mutedUsers = ConcurrentHashMap.newKeySet<UUID>()
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var executor: ExecutorService? = null
+    private var listenerRegistered = false
 
     private lateinit var filePath: Path
     private lateinit var logger: ILogger
@@ -54,6 +56,9 @@ object MuteService {
     ) {
         this.logger = logger
         this.filePath = configPath.resolve("muted_users.json")
+        if (executor == null || executor!!.isShutdown) {
+            executor = Executors.newSingleThreadExecutor()
+        }
         if (!Files.exists(filePath)) return
 
         try {
@@ -66,8 +71,11 @@ object MuteService {
             logger.error("Failed to load muted users: ${e.message}", e)
         }
 
-        TgbridgeEvents.RECIPIENTS.addListener(EventPriority.LOW) { e ->
-            e.recipients = e.recipients.filterNot { isMuted(it.uuid) }
+        if (!listenerRegistered) {
+            listenerRegistered = true
+            TgbridgeEvents.RECIPIENTS.addListener(EventPriority.LOW) { e ->
+                e.recipients = e.recipients.filterNot { isMuted(it.uuid) }
+            }
         }
     }
 
@@ -75,16 +83,21 @@ object MuteService {
      * Async file saver
      */
     private fun saveAsync() {
+        if (!::filePath.isInitialized) return
+        val currentExecutor = executor ?: return
+        if (currentExecutor.isShutdown) return
         val snapshot = mutedUsers.toSet()
+        val path = filePath
+        val currentLogger = if (::logger.isInitialized) logger else null
 
-        executor.submit {
+        currentExecutor.submit {
             try {
-                Files.createDirectories(filePath.parent)
-                Files.newBufferedWriter(filePath).use { writer ->
+                Files.createDirectories(path.parent)
+                Files.newBufferedWriter(path).use { writer ->
                     gson.toJson(snapshot, writer)
                 }
             } catch (e: Exception) {
-                logger.error("Failed to save muted users: ${e.message}", e)
+                currentLogger?.error("Failed to save muted users: ${e.message}", e)
             }
         }
     }
@@ -93,6 +106,7 @@ object MuteService {
      * Shutdown muted users storage
      */
     fun shutdown() {
-        executor.shutdown()
+        executor?.shutdown()
+        executor = null
     }
 }

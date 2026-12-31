@@ -9,7 +9,7 @@ fun Player.toTgbridge() = ForgeTgbridgePlayer(this)
 
 fun ITgbridgePlayer.toNative(): ServerPlayer? =
     this.nativePlayer?.let { it as ServerPlayer }
-        ?: ServerLifecycleHooks.getCurrentServer().playerList.getPlayer(uuid)
+        ?: ServerLifecycleHooks.getCurrentServer()?.playerList?.getPlayer(uuid)
 
 class ForgeTgbridgePlayer(player: Player) : ITgbridgePlayer {
     override val nativePlayer = player as? ServerPlayer

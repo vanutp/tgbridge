@@ -1,5 +1,6 @@
 package dev.vanutp.tgbridge.paper.modules
 
+import dev.vanutp.tgbridge.common.ConfigManager
 import dev.vanutp.tgbridge.common.ConfigManager.config
 import dev.vanutp.tgbridge.common.TgbridgeEvents
 import dev.vanutp.tgbridge.common.modules.IChatModule
@@ -16,7 +17,7 @@ class IncompatibleChatPluginModule(bridge: PaperTelegramBridge) : AbstractPaperM
     override val canBeDisabled = true
 
     override fun shouldEnable(): Boolean {
-        return config.integrations.incompatiblePluginChatPrefix != null
+        return ConfigManager.isConfigInitialized && config.integrations.incompatiblePluginChatPrefix != null
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

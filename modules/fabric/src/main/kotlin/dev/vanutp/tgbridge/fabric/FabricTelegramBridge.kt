@@ -13,6 +13,8 @@ object FabricTelegramBridge : DedicatedServerModInitializer, TelegramBridge() {
     override val logger = FabricLogger()
     override val platform = FabricPlatform()
     lateinit var server: MinecraftServer private set
+    internal val isServerInitialized: Boolean
+        get() = ::server.isInitialized
 
     init {
         init()

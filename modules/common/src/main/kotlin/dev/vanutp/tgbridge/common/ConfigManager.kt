@@ -23,6 +23,11 @@ object ConfigManager {
     lateinit var lang: Lang
         private set
 
+    val isConfigInitialized: Boolean
+        get() = ::config.isInitialized
+    val isLangInitialized: Boolean
+        get() = ::lang.isInitialized
+
     fun init(configDir: Path) {
         this.configDir = configDir
         reload()

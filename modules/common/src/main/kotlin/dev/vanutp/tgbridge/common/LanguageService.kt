@@ -193,7 +193,8 @@ object LanguageService {
     private const val RESOURCES_URL = "https://resources.download.minecraft.net"
     private const val SOURCE_DATA_VERSION = 2
 
-    private val bridge = TelegramBridge.INSTANCE
+    private val bridge
+        get() = TelegramBridge.INSTANCE
     private val lenientJson = Json {
         ignoreUnknownKeys = true
     }
@@ -201,20 +202,27 @@ object LanguageService {
         .registerTypeAdapter(LanguageData::class.java, LanguageData.Serializer())
         .create()
 
-    private val minecraftLangPath = bridge.platform.configDir.resolve("minecraft_lang.json")
+    private val minecraftLangPath
+        get() = bridge.platform.configDir.resolve("minecraft_lang.json")
     private var language = LanguageData(null, emptyMap())
+    private var listenerRegistered = false
     private val hardcodedDefaultMinecraftLang = mapOf(
         "gui.xaero-deathpoint-old" to "Old Death",
         "gui.xaero-deathpoint" to "Death",
     )
 
     fun init() {
-        if (minecraftLangPath.exists()) {
-            language = gson.fromJson(minecraftLangPath.readText(), LanguageData::class.java)
+        language = if (minecraftLangPath.exists()) {
+            gson.fromJson(minecraftLangPath.readText(), LanguageData::class.java)
+        } else {
+            LanguageData(null, emptyMap())
         }
 
-        TgbridgeEvents.POST_RELOAD.addListener {
-            updateLangIfNeeded()
+        if (!listenerRegistered) {
+            listenerRegistered = true
+            TgbridgeEvents.POST_RELOAD.addListener {
+                updateLangIfNeeded()
+            }
         }
     }
 
